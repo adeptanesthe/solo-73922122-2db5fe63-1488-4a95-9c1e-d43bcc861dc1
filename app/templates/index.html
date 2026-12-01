@@ -58,12 +58,13 @@
   </div>
 
   <div class="card full">
-    <h2>赎回队列（按单号查未兑 / 待领 / 已领）</h2>
+    <h2>赎回队列（按单号查未兑 / 已领 / 已复投 / 余款）</h2>
     {% if orders %}
     <table>
       <thead><tr>
         <th>单号</th><th>锁定份额</th><th>已兑份额</th><th>未兑份额</th>
-        <th>累计应付</th><th>已领金额</th><th>待领金额</th><th>状态</th><th></th>
+        <th>累计应付</th><th>已领现金</th><th>已复投金额</th><th>待领余款</th>
+        <th>来源</th><th>状态</th><th></th>
       </tr></thead>
       <tbody>
       {% for o in orders %}
@@ -74,15 +75,19 @@
           <td>{{ o.unredeemed_shares }}</td>
           <td>{{ o.payable_total }}</td>
           <td>{{ o.claimed_total }}</td>
+          <td>{{ o.reinvested_total }}</td>
           <td>{{ o.pending_total }}</td>
+          <td>{% if o.source == 'reinvest' %}<span class="tag">复投增发</span>
+              {% else %}登记{% endif %}</td>
           <td>{% if o.unredeemed_shares == 0 %}<span class="tag">已兑清</span>
               {% elif o.is_head %}<span class="tag warn">队首（含未兑）</span>
               {% else %}<span class="tag">排队中</span>{% endif %}</td>
-          <td><a href="{{ url_for('order_detail', order_no=o.order_no) }}">详情 / 领取</a></td>
+          <td><a href="{{ url_for('order_detail', order_no=o.order_no) }}">详情 / 领取 / 复投</a></td>
         </tr>
       {% endfor %}
       </tbody>
     </table>
+    <p class="hint">待领余款 = 累计应付 − 已领现金 − 已复投金额；领取与复投按入账顺序共用同一待领余额，不能超过余款。</p>
     {% else %}<p class="muted">尚未登记任何订单。</p>{% endif %}
   </div>
 
@@ -116,6 +121,28 @@
   </div>
 
   <div class="card full">
+    <h2>复投记录（待领款转回净资产并增发份额）</h2>
+    {% if reinvestments %}
+    <table>
+      <thead><tr>
+        <th>#</th><th>来源单</th><th>复投金额</th><th>入账前账面（净资产/份额）</th>
+        <th>铸得份额</th><th>新单</th><th>时间(UTC)</th>
+      </tr></thead>
+      <tbody>
+      {% for r in reinvestments %}
+        <tr>
+          <td>{{ r.id }}</td><td>{{ r.source_order_no }}</td><td>{{ r.amount }}</td>
+          <td>{{ r.price_nav }} / {{ r.price_shares }}</td>
+          <td>{{ r.minted }}</td><td>{{ r.new_order_no or '—' }}</td>
+          <td>{{ r.created_at }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">还没有复投记录。</p>{% endif %}
+  </div>
+
+  <div class="card full">
     <h2>最近领取记录</h2>
     {% if claims %}
     <table>
@@ -127,6 +154,26 @@
       </tbody>
     </table>
     {% else %}<p class="muted">还没有领取记录。</p>{% endif %}
+  </div>
+
+  <div class="card full">
+    <h2>最近流水（领取与复投按入账顺序）</h2>
+    {% if flows %}
+    <table>
+      <thead><tr><th>#</th><th>单号</th><th>类型</th><th>金额</th><th>铸得份额</th><th>时间(UTC)</th></tr></thead>
+      <tbody>
+      {% for f in flows %}
+        <tr>
+          <td>{{ f.id }}</td><td>{{ f.order_no }}</td>
+          <td>{% if f.kind == 'reinvest' %}复投{% else %}领取{% endif %}</td>
+          <td>{{ f.amount }}</td>
+          <td>{{ f.minted if f.kind == 'reinvest' else '—' }}</td>
+          <td>{{ f.created_at }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}<p class="muted">还没有领取或复投流水。</p>{% endif %}
   </div>
 
   <div class="card">

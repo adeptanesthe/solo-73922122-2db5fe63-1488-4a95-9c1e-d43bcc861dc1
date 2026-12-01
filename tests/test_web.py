@@ -83,6 +83,54 @@ def main() -> int:
                     follow_redirects=True)
     check("无款可领被拒", "待领金额 0" in r.get_data(as_text=True))
 
+    print("== 复投（待领款申购份额，新份额入队） ==")
+    r = client.post("/reinvest",
+                    data={"order_no": "A001", "amount": "100000", "min_shares": "10000"},
+                    follow_redirects=True)
+    body = r.get_data(as_text=True)
+    check("低于最低份额整笔退回", "低于最低份额" in body and "整笔退回" in body)
+    check("退回后余款不变", "待领余款</dt><dd><strong>150000" in body)
+    r = client.post("/reinvest",
+                    data={"order_no": "A001", "amount": "100000", "min_shares": "9999"},
+                    follow_redirects=True)
+    body = r.get_data(as_text=True)
+    check("复投成功回执", "复投成功（回执）" in body)
+    check("回执显示铸得份额", "铸得份额 9999" in body)
+    check("回执显示新单入队尾", "新单 R0001" in body)
+    check("复投后余款 50000", "余款 50000" in body)
+    r = client.get("/orders/A001")
+    body = r.get_data(as_text=True)
+    check("订单页已复投金额", "已复投金额</dt><dd>100000" in body)
+    check("订单页已领现金", "已领现金</dt><dd>50000" in body)
+    check("订单页余款", "待领余款</dt><dd><strong>50000" in body)
+    check("订单页流水含复投", "复投" in body and "R0001" in body)
+    r = client.get("/")
+    body = r.get_data(as_text=True)
+    check("首页列复投记录", "复投记录" in body and "R0001" in body)
+    check("首页队列标记复投增发", "复投增发" in body)
+    r = client.post("/reinvest",
+                    data={"order_no": "A001", "amount": "1.5", "min_shares": "1"},
+                    follow_redirects=True)
+    check("复投小数金额被拒（不 500）",
+          r.status_code == 200 and "必须是整数" in r.get_data(as_text=True))
+    r = client.post("/reinvest",
+                    data={"order_no": "A003", "amount": "1", "min_shares": "1"},
+                    follow_redirects=True)
+    check("无待领款不能复投", "待领余款 0" in r.get_data(as_text=True))
+    r = client.post("/claim", data={"order_no": "A001", "amount": "50000"},
+                    follow_redirects=True)
+    check("复投后余款仍可领", "领取成功" in r.get_data(as_text=True))
+    r = client.post("/reinvest",
+                    data={"order_no": "A001", "amount": "1", "min_shares": "1"},
+                    follow_redirects=True)
+    check("余款领完后复投被拒", "待领余款 0" in r.get_data(as_text=True))
+    r = client.post("/seal", data={"cash_cap": "99999999"}, follow_redirects=True)
+    body = r.get_data(as_text=True)
+    check("后续封批触达复投新单", "R0001" in body)
+    r = client.get("/orders/R0001")
+    check("复投新单详情页 200", r.status_code == 200)
+    check("复投新单已兑清", "未兑份额</dt><dd>0" in r.get_data(as_text=True))
+
     print("== 重置 ==")
     r = client.post("/init", data={"init_nav": "10", "init_shares": "5"},
                     follow_redirects=True)

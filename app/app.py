@@ -51,10 +51,13 @@ def create_app(db_path: str | None = None) -> Flask:
         st = state_or_none()
         ctx: dict[str, Any] = {"st": st}
         if st is not None:
+            flows = ledger.list_flows(db)
             ctx.update({
                 "orders": ledger.list_orders(db),
                 "batches": ledger.list_batches(db)[-10:][::-1],
                 "claims": ledger.list_claims(db)[-10:][::-1],
+                "reinvestments": ledger.list_reinvestments(db)[-10:][::-1],
+                "flows": flows[-10:][::-1],
             })
         return render_template("index.html", **ctx)
 
@@ -142,11 +145,9 @@ def create_app(db_path: str | None = None) -> Flask:
                 "payable": cumulative_payable(pos_after, b["price_nav"], b["price_shares"])
                            - cumulative_payable(pos_before, b["price_nav"], b["price_shares"]),
             })
-        claims = db.execute(
-            "SELECT * FROM claims WHERE order_id = ? ORDER BY id", (order["id"],)
-        ).fetchall()
+        flows = ledger.list_flows(db, order["id"])
         return render_template("order.html", m=m, st=st,
-                               per_batch=per_batch, claims=claims)
+                               per_batch=per_batch, flows=flows)
 
     # ---------------- 领取 ----------------
     @app.route("/claim", methods=["POST"])
@@ -159,7 +160,34 @@ def create_app(db_path: str | None = None) -> Flask:
                   f"该单剩余待领 {r['pending_after']}。", "ok")
         except LedgerError as e:
             flash(str(e), "err")
-        return redirect(url_for("index"))
+        return redirect(url_for("order_detail", order_no=order_no))
+
+    # ---------------- 复投 ----------------
+    @app.route("/reinvest", methods=["POST"])
+    def make_reinvest():
+        order_no = request.form.get("order_no", "").strip()
+        amount = parse_int("amount", "复投金额")
+        min_shares = parse_int("min_shares", "最低份额")
+        try:
+            r = ledger.reinvest(get_db(), order_no, amount, min_shares)
+            flash(
+                "\n".join([
+                    f"复投成功（回执）：订单 {r['order_no']} 转回净资产 {r['amount']}，"
+                    f"铸得份额 {r['minted']}。",
+                    f"入账前锁价 = {r['price_nav']} / {r['price_shares']}"
+                    f"（{r['price_shares']} × {r['amount']} ÷ {r['price_nav']}"
+                    f" 向下取整 = {r['minted']}，最低份额 {r['min_shares']}）。",
+                    f"新份额已排到队尾：新单 {r['new_order_no']}，"
+                    f"队列区间 [{r['new_start_share']}, {r['new_end_share']})，"
+                    f"照常参与后续赎回。",
+                    f"复投后净资产 {r['nav_after']}，有效份额 {r['shares_after']}，"
+                    f"该单余款 {r['pending_after']}，金库待领余额 {r['payable_after']}。",
+                ]),
+                "ok",
+            )
+        except LedgerError as e:
+            flash(str(e), "err")
+        return redirect(url_for("order_detail", order_no=order_no))
 
     # ---------------- 健康检查 ----------------
     @app.route("/healthz")

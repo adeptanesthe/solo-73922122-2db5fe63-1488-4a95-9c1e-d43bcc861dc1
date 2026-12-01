@@ -10,22 +10,42 @@
       <dt>已兑份额</dt><dd>{{ m.redeemed_shares }}</dd>
       <dt>未兑份额</dt><dd>{{ m.unredeemed_shares }}</dd>
       <dt>累计应付（已划出）</dt><dd>{{ m.payable_total }}</dd>
-      <dt>已领金额</dt><dd>{{ m.claimed_total }}</dd>
-      <dt>待领金额</dt><dd><strong>{{ m.pending_total }}</strong></dd>
+      <dt>已领现金</dt><dd>{{ m.claimed_total }}</dd>
+      <dt>已复投金额</dt><dd>{{ m.reinvested_total }}</dd>
+      <dt>待领余款</dt><dd><strong>{{ m.pending_total }}</strong></dd>
+      <dt>来源</dt><dd>{% if m.source == 'reinvest' %}复投增发{% else %}登记{% endif %}</dd>
     </dl>
-    <p class="hint">领取只付已划出（已封批）而尚未领取的款；未兑付份额对应的款不存在，不能领。</p>
+    <p class="hint">领取与复投按入账顺序共用同一待领余额；只能动用已划出（已封批）
+       而尚未领走的款。余款 = 累计应付 − 已领现金 − 已复投金额。</p>
   </div>
 
   <div class="card">
-    <h2>办理领取</h2>
+    <h2>办理领取（领现金）</h2>
     <form method="post" action="{{ url_for('make_claim') }}">
       <input type="hidden" name="order_no" value="{{ m.order_no }}">
-      <label>领取金额（最小单位正整数，≤ 待领 {{ m.pending_total }}）</label>
+      <label>领取金额（最小单位正整数，≤ 余款 {{ m.pending_total }}）</label>
       <input type="number" name="amount" min="1" max="{{ m.pending_total }}" step="1"
              required {% if m.pending_total == 0 %}disabled{% endif %}>
       <button type="submit" {% if m.pending_total == 0 %}disabled{% endif %}>领取</button>
     </form>
     {% if m.pending_total == 0 %}<p class="hint">该单当前没有可领取的款项。</p>{% endif %}
+  </div>
+
+  <div class="card">
+    <h2>办理复投（待领款申购金库份额）</h2>
+    <form method="post" action="{{ url_for('make_reinvest') }}">
+      <input type="hidden" name="order_no" value="{{ m.order_no }}">
+      <label>复投金额（最小单位正整数，≤ 余款 {{ m.pending_total }}）</label>
+      <input type="number" name="amount" min="1" max="{{ m.pending_total }}" step="1"
+             required {% if m.pending_total == 0 %}disabled{% endif %}>
+      <label>最低份额（最小单位正整数）</label>
+      <input type="number" name="min_shares" min="1" step="1" required
+             {% if m.pending_total == 0 %}disabled{% endif %}>
+      <button type="submit" {% if m.pending_total == 0 %}disabled{% endif %}>复投</button>
+    </form>
+    <p class="hint">铸得份额 = floor(入账前总份额 × 复投金额 ÷ 入账前净资产)。
+       铸得份额低于最低份额、净资产或总份额为零、余款不足时，整笔退回、账面照旧。
+       新份额排到原登记队尾，可照常参与后续赎回。</p>
   </div>
 
   <div class="card full">
@@ -43,17 +63,28 @@
   </div>
 
   <div class="card full">
-    <h2>领取流水</h2>
-    {% if claims %}
+    <h2>流转流水（按入账顺序）</h2>
+    {% if flows %}
     <table>
-      <thead><tr><th>#</th><th>金额</th><th>时间(UTC)</th></tr></thead>
+      <thead><tr>
+        <th>#</th><th>类型</th><th>金额</th><th>铸得份额</th>
+        <th>入账前账面（净资产/份额）</th><th>新单</th><th>时间(UTC)</th>
+      </tr></thead>
       <tbody>
-      {% for c in claims %}
-        <tr><td>{{ c.id }}</td><td>{{ c.amount }}</td><td>{{ c.created_at }}</td></tr>
+      {% for c in flows %}
+        <tr>
+          <td>{{ c.id }}</td>
+          <td>{% if c.kind == 'reinvest' %}复投{% else %}领取{% endif %}</td>
+          <td>{{ c.amount }}</td>
+          <td>{{ c.minted if c.kind == 'reinvest' else '—' }}</td>
+          <td>{% if c.kind == 'reinvest' %}{{ c.price_nav }} / {{ c.price_shares }}{% else %}—{% endif %}</td>
+          <td>{{ c.new_order_no if c.kind == 'reinvest' else '—' }}</td>
+          <td>{{ c.created_at }}</td>
+        </tr>
       {% endfor %}
       </tbody>
     </table>
-    {% else %}<p class="muted">暂无领取流水。</p>{% endif %}
+    {% else %}<p class="muted">暂无领取或复投流水。</p>{% endif %}
   </div>
 </div>
 {% endblock %}
